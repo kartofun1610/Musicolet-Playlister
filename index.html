@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Musicolet Playlist Builder</title>
-    <script src="https://jsdelivr.net"></script>
     <style>
         body { font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #e0e0e0; padding: 16px; max-width: 600px; margin: 0 auto; }
         h2 { color: #bb86fc; margin-top: 0; }
@@ -22,13 +21,13 @@
 </head>
 <body>
 
-    <h2>🎵 Musicolet Builder (v0.1)</h2>
+    <h2>🎵 Musicolet Builder (v0.2)</h2>
 
     <!-- Шаг 1: Сканирование папки -->
     <div class="card">
-        <strong>1. База музыки на телефоне</strong>
-        <p style="font-size: 13px; color: #aaa;">Выбери корневую папку, где лежит вся твоя музыка (например, Music).</p>
-        <input type="text" id="basePath" value="/storage/emulated/0/" placeholder="Путь до выбранной папки в Android">
+        <strong>1. База музыки</strong>
+        <p style="font-size: 13px; color: #aaa;">Выбери корневую папку с музыкой. Для телефона оставь путь <code>/storage/emulated/0/</code> (если папка лежит в корне памяти).</p>
+        <input type="text" id="basePath" value="/storage/emulated/0/" placeholder="Корневой путь (для Android или ПК)">
         <button id="scanBtn">📂 Выбрать папку с музыкой</button>
         <div id="scanStatus" class="status">Файлы еще не загружены</div>
     </div>
@@ -36,9 +35,9 @@
     <!-- Шаг 2: Список треков -->
     <div class="card">
         <strong>2. Список треков (тест)</strong>
-        <p style="font-size: 13px; color: #aaa;">На следующем этапе здесь будет загрузка скриншотов. Пока вставь 3-5 названий (каждое с новой строки) для проверки поиска:</p>
+        <p style="font-size: 13px; color: #aaa;">Вставь названия треков (каждое с новой строки) для проверки поиска:</p>
         <input type="text" id="playlistName" value="Test_Playlist" placeholder="Название плейлиста">
-        <textarea id="trackInput" rows="5" placeholder="Burzum - Dunkelheit&#10;Mayhem - Freezing Moon"></textarea>
+        <textarea id="trackInput" rows="5" placeholder="Marilyn Manson - Coma White&#10;Ария - Кровь за кровь"></textarea>
         <button id="matchBtn" disabled>🔍 Найти треки в медиатеке</button>
     </div>
 
@@ -54,15 +53,48 @@
         let matchedFiles = [];
         const audioExtensions = ['.mp3', '.flac', '.m4a', '.ogg', '.wav', '.aac', '.opus'];
 
-        // Функция очистки имени файла от мусора
-        function cleanFileName(filename) {
-            return filename
+        // Очистка строки для сравнения
+        function normalizeText(str) {
+            return str
+                .toLowerCase()
                 .replace(/\.[^/.]+$/, "") // убираем расширение
-                .replace(/^\d+[\s._-]+/, "") // убираем номер трека в начале (01. или 01 -)
-                .replace(/[\(\[].*?[\)\]]/g, "") // убираем скобки и текст внутри (сайты, ремиксы)
-                .replace(/[_]+/g, " ") // меняем нижние подчеркивания на пробелы
-                .replace(/\s+/g, " ") // убираем двойные пробелы
+                .replace(/^\d+[\s._-]+/, "") // убираем номер трека в начале
+                .replace(/[\(\[].*?[\)\]]/g, "") // убираем скобки и мусор внутри
+                .replace(/[-–—_]+/g, " ") // меняем тире и подчеркивания на пробелы
+                .replace(/[^\p{L}\p{N}\s]/gu, "") // оставляем только буквы, цифры и пробелы
+                .replace(/\s+/g, " ")
                 .trim();
+        }
+
+        // Встроенный расчет похожести двух строк (от 0 до 1)
+        function calculateSimilarity(s1, s2) {
+            if (!s1 || !s2) return 0;
+            if (s1 === s2) return 1;
+            if (s2.includes(s1) || s1.includes(s2)) {
+                const minLen = Math.min(s1.length, s2.length);
+                const maxLen = Math.max(s1.length, s2.length);
+                return 0.75 + 0.25 * (minLen / maxLen);
+            }
+
+            const costs = [];
+            for (let i = 0; i <= s1.length; i++) {
+                let lastValue = i;
+                for (let j = 0; j <= s2.length; j++) {
+                    if (i === 0) {
+                        costs[j] = j;
+                    } else if (j > 0) {
+                        let newValue = costs[j - 1];
+                        if (s1.charAt(i - 1) !== s2.charAt(j - 1)) {
+                            newValue = Math.min(Math.min(newValue, lastValue), costs[j]) + 1;
+                        }
+                        costs[j - 1] = lastValue;
+                        lastValue = newValue;
+                    }
+                }
+                if (i > 0) costs[s2.length] = lastValue;
+            }
+            const maxLen = Math.max(s1.length, s2.length);
+            return (maxLen - costs[s2.length]) / maxLen;
         }
 
         // Рекурсивное чтение папок
@@ -74,7 +106,7 @@
                     if (audioExtensions.some(ext => lowerName.endsWith(ext))) {
                         musicLibrary.push({
                             rawName: entry.name,
-                            cleanName: cleanFileName(entry.name),
+                            cleanName: normalizeText(entry.name),
                             relativePath: entryPath
                         });
                     }
@@ -86,14 +118,13 @@
 
         document.getElementById('scanBtn').addEventListener('click', async () => {
             try {
-                // Проверяем поддержку современного API или используем запасной вариант
                 if ('showDirectoryPicker' in window) {
                     const dirHandle = await window.showDirectoryPicker();
                     document.getElementById('scanStatus').innerText = "Сканирую папки...";
                     musicLibrary = [];
                     await scanDirectory(dirHandle, dirHandle.name);
                 } else {
-                    alert("Твой браузер блокирует прямой доступ к папкам через локальный файл. Используй Chrome или запусти через локальный сервер / GitHub Pages.");
+                    alert("Браузер не поддерживает выбор папок. Открой сайт в Google Chrome.");
                     return;
                 }
 
@@ -110,32 +141,35 @@
             const lines = document.getElementById('trackInput').value.split('\n').map(l => l.trim()).filter(l => l);
             if (!lines.length) return;
 
-            const fuse = new Fuse(musicLibrary, {
-                keys: ['cleanName'],
-                includeScore: true,
-                threshold: 0.45 // порог нечеткости (0 - строгое совпадение, 1 - любое)
-            });
-
             const resultsDiv = document.getElementById('resultsList');
             resultsDiv.innerHTML = '';
             matchedFiles = [];
 
             lines.forEach(query => {
-                const res = fuse.search(query);
+                const normQuery = normalizeText(query);
+                let bestMatch = null;
+                let bestScore = 0;
+
+                for (const track of musicLibrary) {
+                    const score = calculateSimilarity(normQuery, track.cleanName);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestMatch = track;
+                    }
+                }
+
                 const div = document.createElement('div');
                 div.className = 'track-item';
+                const confidence = Math.round(bestScore * 100);
 
-                if (res.length > 0) {
-                    const best = res[0];
-                    const confidence = Math.round((1 - best.score) * 100);
-                    const colorClass = confidence > 70 ? 'match-good' : 'match-warn';
-                    
-                    matchedFiles.push(best.item.relativePath);
+                if (bestMatch && confidence >= 55) {
+                    const colorClass = confidence >= 75 ? 'match-good' : 'match-warn';
+                    matchedFiles.push(bestMatch.relativePath);
                     div.innerHTML = `<div>Запрос: <b>${query}</b></div>
-                                     <div class="${colorClass}">✔ ${best.item.relativePath} (${confidence}%)</div>`;
+                                     <div class="${colorClass}">✔ ${bestMatch.relativePath} (${confidence}%)</div>`;
                 } else {
                     div.innerHTML = `<div>Запрос: <b>${query}</b></div>
-                                     <div class="match-bad">✖ Не найдено в папке</div>`;
+                                     <div class="match-bad">✖ Не найдено (лучшее: ${bestMatch ? bestMatch.rawName : 'нет'} — ${confidence}%)</div>`;
                 }
                 resultsDiv.appendChild(div);
             });
@@ -144,12 +178,17 @@
         });
 
         document.getElementById('downloadBtn').addEventListener('click', () => {
-            const basePath = document.getElementById('basePath').value.replace(/\/$/, "");
-            const playlistName = document.getElementById('playlistName').value || "playlist";
+            let basePath = document.getElementById('basePath').value.trim();
+            const isWindows = basePath.includes('\\');
+            const sep = isWindows ? '\\' : '/';
+            basePath = basePath.replace(/[\\/]+$/, "");
+
+            const playlistName = document.getElementById('playlistName').value.trim() || "playlist";
             
             let m3uContent = "#EXTM3U\n";
             matchedFiles.forEach(relPath => {
-                m3uContent += `${basePath}/${relPath}\n`;
+                const formattedRel = isWindows ? relPath.replace(/\//g, '\\') : relPath;
+                m3uContent += `${basePath}${sep}${formattedRel}\n`;
             });
 
             const blob = new Blob([m3uContent], { type: 'audio/x-mpegurl;charset=utf-8' });
