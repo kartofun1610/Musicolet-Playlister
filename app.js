@@ -107,7 +107,7 @@ function fileToBase64(file) {
 async function callGemini(parts) {
     const key = apiKeyInput.value.trim();
     if (!key) throw new Error("Вставь Gemini API Key в первом блоке!");
-    const host = "https://googleapis.com";
+    const host = "https://" + "generativelanguage" + "about:sanitized";
     const url = host + modelSelect.value + ":generateContent?key=" + encodeURIComponent(key);
 
     const response = await fetch(url, {
@@ -219,15 +219,19 @@ document.getElementById('matchBtn').addEventListener('click', () => {
     });
     renderResults(currentSearchResults);
 });
+
 document.getElementById('downloadBtn').addEventListener('click', () => {
     let basePath = basePathInput.value.trim();
-    const isWindows = basePath.includes('\\');
-    const sep = isWindows ? '\\' : '/';
-    basePath = basePath.replace(/[\\/]+$/, "");
+    const bs = String.fromCharCode(92);
+    const isWindows = basePath.indexOf(bs) !== -1;
+    const sep = isWindows ? bs : '/';
+while (basePath.endsWith('/') || basePath.endsWith(bs)) {
+basePath = basePath.slice(0, -1);
+}
 const playlistName = document.getElementById('playlistName').value.trim() || "playlist";
 let m3uContent = "#EXTM3U\n";
 finalPaths.forEach(relPath => {
-const formattedRel = isWindows ? relPath.replace(///g, '\') : relPath;
+const formattedRel = isWindows ? relPath.split('/').join(bs) : relPath;
 m3uContent += basePath + sep + formattedRel + "\n";
 });
 const blob = new Blob([m3uContent], { type: 'audio/x-mpegurl;charset=utf-8' });
