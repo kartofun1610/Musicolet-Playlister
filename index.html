@@ -40,6 +40,9 @@
 
         <input type="text" id="basePath" value="/storage/emulated/0/" placeholder="Корневой путь на телефоне">
         <button id="scanBtn">📂 Выбрать папку с музыкой</button>
+        <input type="file" id="fallbackDirInput" webkitdirectory directory multiple style="display:none;">
+        <div id="scanStatus" class="status">Папка не выбрана</div>
+
         <div id="scanStatus" class="status">Папка не выбрана</div>
     </div>
 
@@ -80,6 +83,6 @@
         <button id="downloadBtn" class="secondary">💾 Скачать .m3u плейлист</button>
     </div>
 
-    <script src="app.js?v=4"></script>
+    <script src="app.js?v=5"></script>
 </body>
 </html>
