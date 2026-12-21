@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Musicolet Playlist Builder</title>
+    <script src="https://jsdelivr.net"></script>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #e0e0e0; padding: 16px; max-width: 600px; margin: 0 auto; }
+        h2 { color: #bb86fc; margin-top: 0; }
+        .card { background: #1e1e1e; padding: 16px; border-radius: 12px; margin-bottom: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        button { background: #bb86fc; color: #000; border: none; padding: 12px 16px; border-radius: 8px; font-weight: bold; font-size: 16px; width: 100%; cursor: pointer; margin-top: 8px; }
+        button:disabled { background: #444; color: #888; cursor: not-allowed; }
+        button.secondary { background: #03dac6; }
+        input, textarea { width: 100%; box-sizing: border-box; background: #2c2c2c; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 10px; font-size: 14px; margin-top: 8px; }
+        .status { font-size: 14px; color: #03dac6; margin-top: 8px; }
+        .track-item { padding: 8px 0; border-bottom: 1px solid #333; font-size: 13px; }
+        .match-good { color: #4caf50; }
+        .match-warn { color: #ff9800; }
+        .match-bad { color: #f44336; }
+    </style>
+</head>
+<body>
+
+    <h2>🎵 Musicolet Builder (v0.1)</h2>
+
+    <!-- Шаг 1: Сканирование папки -->
+    <div class="card">
+        <strong>1. База музыки на телефоне</strong>
+        <p style="font-size: 13px; color: #aaa;">Выбери корневую папку, где лежит вся твоя музыка (например, Music).</p>
+        <input type="text" id="basePath" value="/storage/emulated/0/" placeholder="Путь до выбранной папки в Android">
+        <button id="scanBtn">📂 Выбрать папку с музыкой</button>
+        <div id="scanStatus" class="status">Файлы еще не загружены</div>
+    </div>
+
+    <!-- Шаг 2: Список треков -->
+    <div class="card">
+        <strong>2. Список треков (тест)</strong>
+        <p style="font-size: 13px; color: #aaa;">На следующем этапе здесь будет загрузка скриншотов. Пока вставь 3-5 названий (каждое с новой строки) для проверки поиска:</p>
+        <input type="text" id="playlistName" value="Test_Playlist" placeholder="Название плейлиста">
+        <textarea id="trackInput" rows="5" placeholder="Burzum - Dunkelheit&#10;Mayhem - Freezing Moon"></textarea>
+        <button id="matchBtn" disabled>🔍 Найти треки в медиатеке</button>
+    </div>
+
+    <!-- Шаг 3: Результат -->
+    <div class="card" id="resultCard" style="display:none;">
+        <strong>3. Найденные совпадения</strong>
+        <div id="resultsList" style="margin: 10px 0;"></div>
+        <button id="downloadBtn" class="secondary">💾 Скачать .m3u плейлист</button>
+    </div>
+
+    <script>
+        let musicLibrary = [];
+        let matchedFiles = [];
+        const audioExtensions = ['.mp3', '.flac', '.m4a', '.ogg', '.wav', '.aac', '.opus'];
+
+        // Функция очистки имени файла от мусора
+        function cleanFileName(filename) {
+            return filename
+                .replace(/\.[^/.]+$/, "") // убираем расширение
+                .replace(/^\d+[\s._-]+/, "") // убираем номер трека в начале (01. или 01 -)
+                .replace(/[\(\[].*?[\)\]]/g, "") // убираем скобки и текст внутри (сайты, ремиксы)
+                .replace(/[_]+/g, " ") // меняем нижние подчеркивания на пробелы
+                .replace(/\s+/g, " ") // убираем двойные пробелы
+                .trim();
+        }
+
+        // Рекурсивное чтение папок
+        async function scanDirectory(dirHandle, currentPath = "") {
+            for await (const entry of dirHandle.values()) {
+                const entryPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+                if (entry.kind === 'file') {
+                    const lowerName = entry.name.toLowerCase();
+                    if (audioExtensions.some(ext => lowerName.endsWith(ext))) {
+                        musicLibrary.push({
+                            rawName: entry.name,
+                            cleanName: cleanFileName(entry.name),
+                            relativePath: entryPath
+                        });
+                    }
+                } else if (entry.kind === 'directory') {
+                    await scanDirectory(entry, entryPath);
+                }
+            }
+        }
+
+        document.getElementById('scanBtn').addEventListener('click', async () => {
+            try {
+                // Проверяем поддержку современного API или используем запасной вариант
+                if ('showDirectoryPicker' in window) {
+                    const dirHandle = await window.showDirectoryPicker();
+                    document.getElementById('scanStatus').innerText = "Сканирую папки...";
+                    musicLibrary = [];
+                    await scanDirectory(dirHandle, dirHandle.name);
+                } else {
+                    alert("Твой браузер блокирует прямой доступ к папкам через локальный файл. Используй Chrome или запусти через локальный сервер / GitHub Pages.");
+                    return;
+                }
+
+                document.getElementById('scanStatus').innerText = `✅ Найдено треков: ${musicLibrary.length}`;
+                if (musicLibrary.length > 0) {
+                    document.getElementById('matchBtn').disabled = false;
+                }
+            } catch (err) {
+                document.getElementById('scanStatus').innerText = `❌ Ошибка: ${err.message}`;
+            }
+        });
+
+        document.getElementById('matchBtn').addEventListener('click', () => {
+            const lines = document.getElementById('trackInput').value.split('\n').map(l => l.trim()).filter(l => l);
+            if (!lines.length) return;
+
+            const fuse = new Fuse(musicLibrary, {
+                keys: ['cleanName'],
+                includeScore: true,
+                threshold: 0.45 // порог нечеткости (0 - строгое совпадение, 1 - любое)
+            });
+
+            const resultsDiv = document.getElementById('resultsList');
+            resultsDiv.innerHTML = '';
+            matchedFiles = [];
+
+            lines.forEach(query => {
+                const res = fuse.search(query);
+                const div = document.createElement('div');
+                div.className = 'track-item';
+
+                if (res.length > 0) {
+                    const best = res[0];
+                    const confidence = Math.round((1 - best.score) * 100);
+                    const colorClass = confidence > 70 ? 'match-good' : 'match-warn';
+                    
+                    matchedFiles.push(best.item.relativePath);
+                    div.innerHTML = `<div>Запрос: <b>${query}</b></div>
+                                     <div class="${colorClass}">✔ ${best.item.relativePath} (${confidence}%)</div>`;
+                } else {
+                    div.innerHTML = `<div>Запрос: <b>${query}</b></div>
+                                     <div class="match-bad">✖ Не найдено в папке</div>`;
+                }
+                resultsDiv.appendChild(div);
+            });
+
+            document.getElementById('resultCard').style.display = 'block';
+        });
+
+        document.getElementById('downloadBtn').addEventListener('click', () => {
+            const basePath = document.getElementById('basePath').value.replace(/\/$/, "");
+            const playlistName = document.getElementById('playlistName').value || "playlist";
+            
+            let m3uContent = "#EXTM3U\n";
+            matchedFiles.forEach(relPath => {
+                m3uContent += `${basePath}/${relPath}\n`;
+            });
+
+            const blob = new Blob([m3uContent], { type: 'audio/x-mpegurl;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${playlistName}.m3u`;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+    </script>
+</body>
+</html>
