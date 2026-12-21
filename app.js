@@ -79,21 +79,50 @@ async function scanDirectory(dirHandle, currentPath = "") {
 }
 
 document.getElementById('scanBtn').addEventListener('click', async () => {
+    const fallbackInput = document.getElementById('fallbackDirInput');
     try {
-        if (!('showDirectoryPicker' in window)) return alert("Открой сайт в Google Chrome.");
-        const dirHandle = await window.showDirectoryPicker();
-        document.getElementById('scanStatus').innerText = "Сканирую папки...";
-        musicLibrary = [];
-        await scanDirectory(dirHandle, dirHandle.name);
-        document.getElementById('scanStatus').innerText = "✅ В базе треков: " + musicLibrary.length;
-        if (musicLibrary.length > 0) {
-            document.getElementById('matchBtn').disabled = false;
-            document.getElementById('generateAiBtn').disabled = false;
+        if ('showDirectoryPicker' in window) {
+            const dirHandle = await window.showDirectoryPicker();
+            document.getElementById('scanStatus').innerText = "Сканирую папки...";
+            musicLibrary = [];
+            await scanDirectory(dirHandle, dirHandle.name);
+            onLibraryLoaded();
+        } else {
+            fallbackInput.click();
         }
     } catch (err) {
-        document.getElementById('scanStatus').innerText = "❌ Ошибка: " + err.message;
+        // Если браузер или Android заблокировал современный метод — открываем запасной
+        fallbackInput.click();
     }
 });
+
+document.getElementById('fallbackDirInput').addEventListener('change', (e) => {
+    const files = Array.from(e.target.files);
+    if (!files.length) return;
+    document.getElementById('scanStatus').innerText = "Сканирую файлы...";
+    musicLibrary = [];
+
+    for (const file of files) {
+        const lowerName = file.name.toLowerCase();
+        if (audioExtensions.some(ext => lowerName.endsWith(ext))) {
+            const relPath = file.webkitRelativePath || file.name;
+            musicLibrary.push({
+                rawName: file.name,
+                cleanName: normalizeText(file.name),
+                relativePath: relPath
+            });
+        }
+    }
+    onLibraryLoaded();
+});
+
+function onLibraryLoaded() {
+    document.getElementById('scanStatus').innerText = "✅ В базе треков: " + musicLibrary.length;
+    if (musicLibrary.length > 0) {
+        document.getElementById('matchBtn').disabled = false;
+        document.getElementById('generateAiBtn').disabled = false;
+    }
+}
 
 function fileToBase64(file) {
     return new Promise((resolve, reject) => {
@@ -108,16 +137,26 @@ async function callGemini(parts) {
     const key = apiKeyInput.value.trim();
     if (!key) throw new Error("Вставь Gemini API Key в первом блоке!");
     const base = atob("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=");
-    const url = base + modelSelect.value + ":generateContent?key=" + encodeURIComponent(key);
+    const modelsToTry = [modelSelect.value, "gemini-3-flash-preview", "gemini-2.5-flash-lite"];
+    let lastError = "";
 
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts }] })
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || "Ошибка API");
-    return data.candidates[0].content.parts[0].text;
+    for (const model of modelsToTry) {
+        const url = base + model + ":generateContent?key=" + encodeURIComponent(key);
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts }] })
+        });
+        const data = await response.json();
+        if (response.ok) {
+            return data.candidates[0].content.parts[0].text;
+        }
+        lastError = data.error?.message || "Ошибка API";
+        if (!lastError.includes("high demand") && !lastError.includes("overloaded")) {
+            throw new Error(lastError);
+        }
+    }
+    throw new Error("Все модели сейчас перегружены: " + lastError);
 }
 
 document.getElementById('ocrBtn').addEventListener('click', async () => {
