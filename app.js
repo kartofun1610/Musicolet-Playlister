@@ -126,20 +126,24 @@ document.getElementById('ocrBtn').addEventListener('click', async () => {
     if (!files.length) return alert("Выбери хотя бы один скриншот!");
 
     try {
-        status.innerText = "⏳ Распознаю " + files.length + " скрин(ов)...";
-        const parts = [{
-            text: "Извлеки список всех музыкальных треков с этих скриншотов плеера. Игнорируй интерфейс, время, кнопки, длительность и альбомы. Убери дубликаты. Выведи ТОЛЬКО список в формате: Исполнитель - Название трека (каждый с новой строки, без нумерации)."
-        }];
-        for (const file of files) {
-            const b64 = await fileToBase64(file);
-            parts.push({ inline_data: { mime_type: file.type, data: b64 } });
+        const promptText = "Извлеки список всех музыкальных треков с этого скриншота плеера. Игнорируй интерфейс, время, кнопки, длительность и альбомы. Выведи ТОЛЬКО список в формате: Исполнитель - Название трека (каждый с новой строки, без нумерации).";
+
+        for (let i = 0; i < files.length; i++) {
+            status.innerText = "⏳ Распознаю скрин " + (i + 1) + " из " + files.length + "...";
+            const b64 = await fileToBase64(files[i]);
+            const parts = [
+                { text: promptText },
+                { inline_data: { mime_type: files[i].type, data: b64 } }
+            ];
+
+            const resultText = await callGemini(parts);
+            const currentText = document.getElementById('trackInput').value.trim();
+            const combined = currentText ? (currentText + "\n" + resultText.trim()) : resultText.trim();
+            const uniqueLines = Array.from(new Set(combined.split('\n').map(l => l.trim()).filter(Boolean)));
+            document.getElementById('trackInput').value = uniqueLines.join('\n');
         }
-        const resultText = await callGemini(parts);
-        const currentText = document.getElementById('trackInput').value.trim();
-        const combined = currentText ? (currentText + "\n" + resultText.trim()) : resultText.trim();
-        const uniqueLines = Array.from(new Set(combined.split('\n').map(l => l.trim()).filter(Boolean)));
-        document.getElementById('trackInput').value = uniqueLines.join('\n');
-        status.innerText = "✅ Готово! Проверь список ниже.";
+
+        status.innerText = "✅ Все " + files.length + " скрин(ов) распознаны!";
         if (musicLibrary.length > 0) document.getElementById('matchBtn').click();
     } catch (err) {
         status.innerText = "❌ " + err.message;
