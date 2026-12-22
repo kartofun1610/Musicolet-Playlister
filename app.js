@@ -159,31 +159,32 @@ async function callGemini(parts) {
     throw new Error("Все модели сейчас перегружены: " + lastError);
 }
 
-document.getElementById('ocrBtn').addEventListener('click', async () => {
-    const files = document.getElementById('imageInput').files;
-    const status = document.getElementById('ocrStatus');
-    if (!files.length) return alert("Выбери хотя бы один скриншот!");
+document.getElementById('generateAiBtn').addEventListener('click', async () => {
+    const promptText = document.getElementById('aiPrompt').value.trim();
+    const status = document.getElementById('aiStatus');
+    if (!promptText) return alert("Напиши запрос для ИИ!");
 
     try {
-        const promptText = "Извлеки список всех музыкальных треков с этого скриншота плеера. Игнорируй интерфейс, время, кнопки, длительность и альбомы. Выведи ТОЛЬКО список в формате: Исполнитель - Название трека (каждый с новой строки, без нумерации).";
+        status.innerText = "🧠 Анализирую всю коллекцию и подбираю треки...";
+        // Перемешиваем библиотеку перед отправкой, чтобы ИИ не залипал на начале алфавита
+        const shuffled = [...musicLibrary].sort(() => Math.random() - 0.5);
+        const allTracksList = shuffled.map(t => t.cleanName).join('\n');
 
-        for (let i = 0; i < files.length; i++) {
-            status.innerText = "⏳ Распознаю скрин " + (i + 1) + " из " + files.length + "...";
-            const b64 = await fileToBase64(files[i]);
-            const parts = [
-                { text: promptText },
-                { inline_data: { mime_type: files[i].type, data: b64 } }
-            ];
+        const fullPrompt = 
+            "Ты профессиональный музыкальный куратор с глубоким знанием жанров, сцен и эпох.\n" +
+            "Вот полная аудиотека пользователя:\n" + allTracksList + "\n\n" +
+            "Запрос пользователя: \"" + promptText + "\".\n\n" +
+            "СТРОГИЕ ПРАВИЛА ПОДБОРА:\n" +
+            "1. Проанализируй ВЕСЬ список от начала до конца, а не только первые строки.\n" +
+            "2. Подбирай треки строго по реальному музыкальному жанру, звучанию и вайбу (например, 'гетто' = западный олдскульный хип-хоп, бум-бэп, гангста-рэп, джи-фанк вроде KRS-One, Chamillionaire, 2Pac, Wu-Tang и т.д., а НЕ панк-рок, пародии или случайную попсу).\n" +
+            "3. Соблюдай разнообразие: максимум 1-2 трека одного исполнителя.\n" +
+            "4. Выбери от 25 до 40 лучших треков (если в запросе не указано другое число).\n" +
+            "5. Выведи ТОЛЬКО названия выбранных треков точно в том виде, как они написаны в списке выше (каждый с новой строки, без нумерации, тире в начале и комментариев).";
 
-            const resultText = await callGemini(parts);
-            const currentText = document.getElementById('trackInput').value.trim();
-            const combined = currentText ? (currentText + "\n" + resultText.trim()) : resultText.trim();
-            const uniqueLines = Array.from(new Set(combined.split('\n').map(l => l.trim()).filter(Boolean)));
-            document.getElementById('trackInput').value = uniqueLines.join('\n');
-        }
-
-        status.innerText = "✅ Все " + files.length + " скрин(ов) распознаны!";
-        if (musicLibrary.length > 0) document.getElementById('matchBtn').click();
+        const resultText = await callGemini([{ text: fullPrompt }]);
+        document.getElementById('trackInput').value = resultText.trim();
+        status.innerText = "✅ Подборка готова! Ищу файлы...";
+        document.getElementById('matchBtn').click();
     } catch (err) {
         status.innerText = "❌ " + err.message;
     }
